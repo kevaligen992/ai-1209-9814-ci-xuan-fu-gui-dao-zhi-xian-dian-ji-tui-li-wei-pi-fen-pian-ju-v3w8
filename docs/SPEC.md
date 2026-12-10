@@ -34,10 +34,14 @@
   - `created_at_ms INTEGER NOT NULL`
 - `segment_batches`:
   - Composite primary key `(batch_key, sector_id)`
-  - Stores `version`, `reading_count`, `exact_thrust_ratio`, `retracted` (`0`/`1`), and canonical `payload_json`.
+  - Stores `version`, `reading_count`, `exact_thrust_ratio`, `peak_temp_mc` (milli-celsius segment peak), `retracted` (`0`/`1`), and canonical `payload_json`.
 - `eddy_holds`:
   - `hold_id INTEGER PRIMARY KEY AUTOINCREMENT`
   - Records `version`, `sector_id`, `action` (`quarantine` or `attenuate`), `anomaly_score`, and `reason`.
+  - A hold's effective status is derived by joining its `version` to `levitation_versions.status`: holds of `committed` versions are `active` (current alarms); holds of `rolled_back` versions are `revoked` (kept for audit only).
+- `ledger_meta`:
+  - `meta_key TEXT PRIMARY KEY`, `meta_value TEXT NOT NULL`
+  - Holds the monotonically increasing `ledger_generation` counter, bumped inside every mutating transaction (commit, retraction, rollback) so peer service instances sharing the database file can detect ledger changes they did not perform.
 
 ## 3. HTTP Endpoints
 
@@ -64,16 +68,16 @@ Request JSON:
 ```
 Responses:
 - `201 Created`: New checkpoint committed.
-- `200 OK`: Idempotent replay with matching `batch_key` and canonical digest.
+- `200 OK`: Idempotent replay with matching `batch_key` and canonical digest for a still-committed batch.
 - `400 Bad Request`: Missing required fields or malformed JSON.
-- `409 Conflict`: Optimistic version mismatch, revoked control version, or divergent digest for an existing `batch_key`.
+- `409 Conflict`: Optimistic version/generation mismatch, revoked control version, divergent digest for an existing `batch_key`, or resubmission of a `batch_key` invalidated by rollback (`RevokedBatchError`). A rolled-back batch never again receives a success receipt, while a still-committed batch always keeps its idempotent replay receipt.
 
 ### `GET /api/v1/stator/versions`
-Returns `200 OK` with `active_version`, `model_state`, `global_thrust`, `revoked_versions`, `checkpoints`, `segment_batches`, and `eddy_holds`.
+Returns `200 OK` with `active_version`, `ledger_generation`, `model_state`, `global_thrust`, `revoked_versions`, `checkpoints`, `segment_batches`, `eddy_holds` (current alarms of committed versions only), and `revoked_eddy_holds` (alarms invalidated by rollback, retained for audit). All fields are re-synchronized with the shared ledger on every request, so concurrent service instances and post-restart processes observe the same state.
 
 ### `POST /api/v1/stator/retract`
 Request JSON: `{"batch_key": "...", "sector_id": "..."}`
-Responses: `200 OK` with exact `retracted_ids`, `removed_count`, `thrust_delta_n`, and rebuilt `remaining_global_thrust`; `404 Not Found` if segment does not exist.
+Responses: `200 OK` with exact `retracted_ids`, `removed_count`, `thrust_delta_n`, and rebuilt `remaining_global_thrust`; a repeated retraction of the same segment is an idempotent no-op (`already_retracted: true`, `removed_count: 0`); `404 Not Found` if segment does not exist.
 
 ### `POST /api/v1/stator/rollback`
 Request JSON: `{"target_version": 1}`

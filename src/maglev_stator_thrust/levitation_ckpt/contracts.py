@@ -13,6 +13,14 @@ class IdempotencyDigestMismatch(ValueError):
     """Raised when an existing batch_key is replayed with a divergent payload digest."""
 
 
+class RevokedBatchError(RuntimeError):
+    """Raised when a batch_key invalidated by rollback is resubmitted for a receipt."""
+
+
+class SegmentAlreadyRetractedError(RuntimeError):
+    """Raised when a segment batch that is already retracted is retracted again."""
+
+
 @dataclass(frozen=True)
 class CheckpointRecord:
     """Committed or rolled-back control checkpoint stored in levitation_versions."""
@@ -45,10 +53,12 @@ class SegmentBatchRecord:
     exact_thrust_ratio: str
     retracted: bool
     payload_json: str
+    ledger_generation: int = 0
 
     def to_dict(self) -> dict[str, object]:
         data = asdict(self)
         data.pop("payload_json", None)
+        data.pop("ledger_generation", None)
         return data
 
 
@@ -62,6 +72,7 @@ class EddyHoldRecord:
     action: str
     anomaly_score: float
     reason: str
+    status: str = "active"
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -76,6 +87,7 @@ class CommitResult:
     version: int
     batch_key: str
     message: str
+    ledger_generation: int = 0
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -91,9 +103,15 @@ class RollbackResult:
     restored_weights: tuple[float, float, float, float]
     restored_bias: float
     restored_active_count: int
+    invalidated_segments: tuple["SegmentBatchRecord", ...] = ()
+    ledger_generation: int = 0
 
     def to_dict(self) -> dict[str, object]:
         data = asdict(self)
         data["invalidated_versions"] = list(self.invalidated_versions)
         data["restored_weights"] = list(self.restored_weights)
+        data["invalidated_segments"] = [
+            {"batch_key": seg.batch_key, "sector_id": seg.sector_id, "version": seg.version}
+            for seg in self.invalidated_segments
+        ]
         return data

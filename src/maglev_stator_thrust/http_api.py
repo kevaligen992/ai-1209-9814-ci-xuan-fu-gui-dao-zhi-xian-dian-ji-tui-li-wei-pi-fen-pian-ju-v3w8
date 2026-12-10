@@ -9,7 +9,12 @@ from typing import Any
 from urllib.parse import urlparse
 
 from .eddy_drift_fence.contracts import VersionFenceViolation
-from .levitation_ckpt.contracts import IdempotencyDigestMismatch, OptimisticLockConflict
+from .levitation_ckpt.contracts import (
+    IdempotencyDigestMismatch,
+    OptimisticLockConflict,
+    RevokedBatchError,
+    SegmentAlreadyRetractedError,
+)
 from .pipeline import StatorPropulsionPipeline
 from .thrust_step_acc.contracts import StaleControlVersionError
 
@@ -118,7 +123,7 @@ class StatorApiRouter:
 
         except (OptimisticLockConflict, VersionFenceViolation, StaleControlVersionError) as exc:
             return int(HTTPStatus.CONFLICT), {"error": str(exc), "kind": type(exc).__name__}
-        except IdempotencyDigestMismatch as exc:
+        except (IdempotencyDigestMismatch, RevokedBatchError, SegmentAlreadyRetractedError) as exc:
             return int(HTTPStatus.CONFLICT), {"error": str(exc), "kind": type(exc).__name__}
         except KeyError as exc:
             return int(HTTPStatus.NOT_FOUND), {"error": str(exc), "kind": "NotFound"}

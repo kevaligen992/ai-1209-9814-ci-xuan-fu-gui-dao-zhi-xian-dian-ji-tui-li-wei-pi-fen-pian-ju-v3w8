@@ -6,7 +6,9 @@ from .contracts import (
     EddyHoldRecord,
     IdempotencyDigestMismatch,
     OptimisticLockConflict,
+    RevokedBatchError,
     RollbackResult,
+    SegmentAlreadyRetractedError,
     SegmentBatchRecord,
 )
 from .service import LevitationCheckpointStore
@@ -18,6 +20,8 @@ __all__ = [
     "IdempotencyDigestMismatch",
     "LevitationCheckpointStore",
     "OptimisticLockConflict",
+    "RevokedBatchError",
     "RollbackResult",
+    "SegmentAlreadyRetractedError",
     "SegmentBatchRecord",
 ]

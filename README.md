@@ -36,7 +36,7 @@ The package `src/maglev_stator_thrust/` is organized as a strict directed acycli
 - `stator_seg_reduce`: Exact rational micro-newton quantized reducer guaranteeing identical thrust ratios across single-item, micro-slice, full, shuffled, multi-sector, and padded executions, plus exact late-segment retraction.
 - `thrust_step_acc`: Quantized micro-batch electromagnetic thrust gradient accumulation with L2 norm capping, speed-band learning-rate decay, and control-version fencing.
 - `eddy_drift_fence`: Robust per-sector eddy-current braking anomaly scoring, outlier attenuation/quarantine gating, overflow-safe score normalization, and revoked-epoch enforcement.
-- `levitation_ckpt`: SQLite WAL checkpoint ledger (`levitation_versions`, `segment_batches`, `eddy_holds`) using `BEGIN IMMEDIATE` optimistic concurrency, idempotent commit keys, late-sector retraction, and rollback isolation.
+- `levitation_ckpt`: SQLite WAL checkpoint ledger (`levitation_versions`, `segment_batches`, `eddy_holds`, `ledger_meta`) using `BEGIN IMMEDIATE` optimistic concurrency, idempotent commit keys, generation-fenced peer synchronization, revoked-batch replay fencing, late-sector retraction, and rollback isolation.
 - `propulsion_probe`: Six-topology equivalence verifier and `tracemalloc` linear-memory probe.
 
 ## HTTP API Reference
@@ -46,7 +46,7 @@ The package `src/maglev_stator_thrust/` is organized as a strict directed acycli
 | `GET` | `/healthz` | Liveness status and active control version |
 | `GET` | `/routes` | JSON route inventory |
 | `POST` | `/api/v1/stator/commit` | Commit a causal stator telemetry slice with optimistic version check |
-| `GET` | `/api/v1/stator/versions` | Inspect checkpoint history, active thrust totals, segments, and eddy holds |
+| `GET` | `/api/v1/stator/versions` | Inspect checkpoint history, active thrust totals, segments, and current/revoked eddy holds |
 | `POST` | `/api/v1/stator/retract` | Retract a late or corrupted sector commit and recompute exact thrust |
 | `POST` | `/api/v1/stator/rollback` | Roll back to a prior committed version and revoke invalidated epochs |
 

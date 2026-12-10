@@ -46,11 +46,16 @@ class ExactSegmentReducer:
         return all(math.isfinite(v) for v in vals)
 
     def _propulsion_weight_fraction(self, reading: StatorReading) -> Fraction:
-        """Deterministic positive weight favoring nominal airgap and q-axis alignment."""
+        """Deterministic positive weight favoring nominal airgap and q-axis alignment.
+
+        The raw weight is re-quantized onto the integer micro-unit grid so every
+        accumulated sum keeps a bounded denominator regardless of history length.
+        """
         gap_err = self.quantize_fraction(abs(reading.airgap_mm - NOMINAL_AIRGAP_MM))
         iq_q = self.quantize_fraction(abs(reading.iq_current_a))
         id_q = self.quantize_fraction(abs(reading.id_current_a))
-        return ((iq_q + Fraction(1)) / (iq_q + id_q + Fraction(2))) / (Fraction(1) + gap_err)
+        raw = ((iq_q + Fraction(1)) / (iq_q + id_q + Fraction(2))) / (Fraction(1) + gap_err)
+        return Fraction(self.quantize_to_int(float(raw)), self._scale)
 
     def _flux_energy_fraction(self, reading: StatorReading) -> Fraction:
         """Quantized electromagnetic airgap energy proxy (Joules per active pole)."""
@@ -199,6 +204,56 @@ class ExactSegmentReducer:
             thrust_delta, rem_count, str(Fraction(rem_thrust_un, self._scale)),
         )
         return updated, delta
+
+    def subtract_accumulators(
+        self,
+        left: SegmentAccumulator,
+        right: SegmentAccumulator,
+        sector_id: str | None = None,
+        peak_temp_mc: int | None = None,
+    ) -> SegmentAccumulator:
+        """Exact field-wise inverse of merge_two for previously merged contributions.
+
+        Subtracts ``right`` from ``left`` in exact rational arithmetic. Because
+        ``max`` is not invertible, the caller supplies the remaining
+        ``peak_temp_mc`` (defaults to ``left``'s peak, correct when the
+        subtracted part did not hold the maximum).
+        """
+        resolved = sector_id or left.sector_id
+        if right.active_count == 0:
+            return replace(left, sector_id=resolved)
+        if right.reading_ids and left.reading_ids and not right.reading_ids <= left.reading_ids:
+            raise ValueError("subtracted reading_ids are not a subset of the accumulator")
+        rem_count = left.active_count - right.active_count
+        if rem_count < 0:
+            raise ValueError("subtracted active_count exceeds accumulator contents")
+        if rem_count == 0:
+            return self.empty_accumulator(resolved)
+
+        rem_wt = Fraction(left.weighted_thrust_num, left.weighted_thrust_den) - Fraction(
+            right.weighted_thrust_num, right.weighted_thrust_den
+        )
+        rem_ws = Fraction(left.weight_sum_num, left.weight_sum_den) - Fraction(
+            right.weight_sum_num, right.weight_sum_den
+        )
+        rem_en = Fraction(left.flux_energy_num, left.flux_energy_den) - Fraction(
+            right.flux_energy_num, right.flux_energy_den
+        )
+        return SegmentAccumulator(
+            sector_id=resolved,
+            active_count=rem_count,
+            thrust_sum_un=left.thrust_sum_un - right.thrust_sum_un,
+            weighted_thrust_num=rem_wt.numerator,
+            weighted_thrust_den=rem_wt.denominator,
+            weight_sum_num=rem_ws.numerator,
+            weight_sum_den=rem_ws.denominator,
+            airgap_sum_um=left.airgap_sum_um - right.airgap_sum_um,
+            speed_sum_um=left.speed_sum_um - right.speed_sum_um,
+            flux_energy_num=rem_en.numerator,
+            flux_energy_den=rem_en.denominator,
+            peak_temp_mc=left.peak_temp_mc if peak_temp_mc is None else peak_temp_mc,
+            reading_ids=left.reading_ids - right.reading_ids,
+        )
 
     def finalize(self, accumulator: SegmentAccumulator) -> ReducedSectorThrust:
         """Project exact rational sums to finalized float metrics plus exact ratios."""
